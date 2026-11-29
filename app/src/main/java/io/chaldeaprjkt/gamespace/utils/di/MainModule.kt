@@ -53,8 +53,8 @@ object MainModule {
 
     @Provides
     @Singleton
-    fun provideSystemSettings(@ApplicationContext context: Context, gameModeUtils: GameModeUtils) =
-        SystemSettings(context, gameModeUtils)
+    fun provideSystemSettings(@ApplicationContext context: Context) =
+        SystemSettings(context)
 
     @Provides
     @Singleton

@@ -20,9 +20,6 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
-import android.os.IDeviceIdleController
-import android.os.RemoteException
-import android.os.ServiceManager
 import android.provider.Settings
 import io.chaldeaprjkt.gamespace.R
 import io.chaldeaprjkt.gamespace.data.GameConfig
@@ -72,23 +69,6 @@ class GameModeUtils @Inject constructor(private val context: Context) {
         return data
     }
 
-    fun setupBatteryMode(enable: Boolean) {
-        val svc = IDeviceIdleController.Stub.asInterface(
-            ServiceManager.getService(Context.DEVICE_IDLE_CONTROLLER)
-        )
-        try {
-            val isListed = svc?.isPowerSaveWhitelistApp(context.packageName) ?: false
-            if (enable && !isListed) {
-                svc?.addPowerSaveWhitelistApp(context.packageName)
-            } else if (!enable && isListed) {
-                svc?.removePowerSaveWhitelistApp(context.packageName)
-            }
-        } catch (e: RemoteException) {
-            e.printStackTrace()
-        }
-    }
-
-
     fun findAnglePackage(): ActivityInfo? {
         val intent = Intent(ACTION_ANGLE_FOR_ANDROID)
         val flags = PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_SYSTEM_ONLY.toLong())
@@ -113,31 +93,30 @@ class GameModeUtils @Inject constructor(private val context: Context) {
         val resolver = context.contentResolver
         val pkgsStr = Settings.Global.getString(resolver, DRIVER_SELECTION_PACKAGES) ?: ""
         val valsStr = Settings.Global.getString(resolver, DRIVER_SELECTION_VALUES) ?: ""
-        val pkgs = if (pkgsStr.isEmpty()) mutableListOf()
-            else pkgsStr.split(",").toMutableList()
-        val vals = if (valsStr.isEmpty()) mutableListOf()
-            else valsStr.split(",").toMutableList()
+        val pkgs = if (pkgsStr.isEmpty()) emptyList() else pkgsStr.split(",")
+        val vals = if (valsStr.isEmpty()) emptyList() else valsStr.split(",")
 
-        val index = pkgs.indexOf(packageName)
-        if (choice == DRIVER_CHOICE_DEFAULT) {
-            if (index >= 0) {
-                pkgs.removeAt(index)
-                vals.removeAt(index)
-            }
-        } else {
-            if (index >= 0) {
-                vals[index] = choice
-            } else {
-                pkgs.add(packageName)
-                vals.add(choice)
+        val pairCount = minOf(pkgs.size, vals.size)
+        val entries = LinkedHashMap<String, String>(pairCount + 1)
+        for (i in 0 until pairCount) {
+            val pkg = pkgs[i].trim()
+            val value = vals[i].trim()
+            if (pkg.isNotEmpty() && value.isNotEmpty()) {
+                entries[pkg] = value
             }
         }
 
+        if (choice == DRIVER_CHOICE_DEFAULT) {
+            entries.remove(packageName)
+        } else {
+            entries[packageName] = choice
+        }
+
         Settings.Global.putString(
-            resolver, DRIVER_SELECTION_PACKAGES, pkgs.joinToString(",")
+            resolver, DRIVER_SELECTION_PACKAGES, entries.keys.joinToString(",")
         )
         Settings.Global.putString(
-            resolver, DRIVER_SELECTION_VALUES, vals.joinToString(",")
+            resolver, DRIVER_SELECTION_VALUES, entries.values.joinToString(",")
         )
     }
 
@@ -156,7 +135,9 @@ class GameModeUtils @Inject constructor(private val context: Context) {
         const val DRIVER_CHOICE_NATIVE = "native"
         private const val VULKAN_1_0 = 0x00400000
 
-        fun Context.describeGameMode(mode: Int) =
-            resources.getStringArray(R.array.game_mode_names)[mode] ?: resources.getString(R.string.game_mode_unsupported)
+        fun Context.describeGameMode(mode: Int): String {
+            val names = resources.getStringArray(R.array.game_mode_names)
+            return names.getOrNull(mode) ?: resources.getString(R.string.game_mode_unsupported)
+        }
     }
 }

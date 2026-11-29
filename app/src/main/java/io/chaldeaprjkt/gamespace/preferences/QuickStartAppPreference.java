@@ -25,6 +25,7 @@ import android.content.pm.ResolveInfo;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.AttributeSet;
+import android.util.Log;
 
 import androidx.annotation.NonNull;
 import androidx.preference.DialogPreference;
@@ -37,11 +38,31 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 
 public class QuickStartAppPreference extends DialogPreference {
 
-    private static final ExecutorService IO_EXECUTOR = Executors.newSingleThreadExecutor();
+    private static final String TAG = "QuickStartAppPreference";
+
+    private static final ExecutorService IO_EXECUTOR = createIoExecutor();
+
+    private static ExecutorService createIoExecutor() {
+        final ThreadPoolExecutor executor = new ThreadPoolExecutor(
+                1,
+                1,
+                30L,
+                TimeUnit.SECONDS,
+                new LinkedBlockingQueue<>(),
+                runnable -> {
+                    final Thread thread = new Thread(runnable, "GameSpace-QuickStartLoader");
+                    thread.setDaemon(true);
+                    return thread;
+                });
+        executor.allowCoreThreadTimeOut(true);
+        return executor;
+    }
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     private volatile String[] appPackageNames = new String[0];
@@ -116,8 +137,8 @@ public class QuickStartAppPreference extends DialogPreference {
                 final ApplicationInfo appInfo = pm.getApplicationInfo(packageName, 0);
                 final CharSequence label = pm.getApplicationLabel(appInfo);
                 items.add(new AppItem(packageName, label != null ? label.toString() : packageName));
-            } catch (PackageManager.NameNotFoundException ignored) {
-                // App uninstalled mid-query.
+            } catch (PackageManager.NameNotFoundException e) {
+                Log.w(TAG, "App uninstalled mid-query: " + packageName, e);
             }
         }
 

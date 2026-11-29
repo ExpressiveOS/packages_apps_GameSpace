@@ -22,6 +22,7 @@ import android.content.res.ColorStateList;
 import android.content.res.TypedArray;
 import android.text.TextUtils;
 import android.util.AttributeSet;
+import android.util.Log;
 import android.view.HapticFeedbackConstants;
 import android.view.View;
 import android.view.ViewGroup;
@@ -50,6 +51,7 @@ import io.chaldeaprjkt.gamespace.R;
  */
 public class CustomSeekBarPreference extends SliderPreference {
 
+    private static final String TAG = "CustomSeekBarPreference";
     private static final String SETTINGS_NS = "http://schemas.android.com/apk/res/com.android.settings";
     private static final String ANDROIDNS = "http://schemas.android.com/apk/res/android";
     private static final float DISABLED_ALPHA = 0.38f;
@@ -138,8 +140,8 @@ public class CustomSeekBarPreference extends SliderPreference {
                 if (gcd <= 0) gcd = 1;
                 setSliderIncrement(gcd);
             }
-        } catch (Throwable ignored) {
-            // keep safe defaults
+        } catch (Throwable t) {
+            Log.w(TAG, "Failed to read seekbar attributes; keeping safe defaults", t);
         } finally {
             a.recycle();
         }

@@ -41,7 +41,6 @@
         android:layout_height="wrap_content"
         android:textAppearance="?android:attr/textAppearanceListItem"
         android:textSize="22sp"
-        android:fontFamily="google-sans-flex"
         android:textStyle="bold"
         android:textColor="?android:attr/textColorPrimary"
         android:singleLine="true"

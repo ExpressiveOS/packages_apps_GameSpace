@@ -32,12 +32,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
@@ -47,6 +47,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -117,10 +118,12 @@ fun GameBarView(
     val haptics = rememberExpressiveHaptics()
     val transitions = remember(reducedMotion) { buildGameBarTransitions(reducedMotion) }
 
-    val state = rememberMutableSceneTransitionLayoutState(
-        initialScene = GameBarScenes.Pill,
-        transitions = transitions,
-    )
+    val state = key(reducedMotion) {
+        rememberMutableSceneTransitionLayoutState(
+            initialScene = if (pillExpanded) GameBarScenes.VerticalPill else GameBarScenes.Pill,
+            transitions = transitions,
+        )
+    }
     val scope = rememberCoroutineScope()
     val noSwipe = remember {
         object : SwipeDetector {
@@ -297,8 +300,7 @@ private fun PillTab(
         val openLabel = stringResource(R.string.cd_open_game_bar)
         Box(
             modifier = modifier
-                .height(FPS_PILL_TOUCH_HEIGHT_DP.dp)
-                .widthIn(min = 48.dp)
+                .defaultMinSize(minWidth = 48.dp, minHeight = FPS_PILL_TOUCH_HEIGHT_DP.dp)
                 .semantics(mergeDescendants = true) {
                     role = Role.Button
                     contentDescription = fpsDescription
@@ -313,8 +315,7 @@ private fun PillTab(
         ) {
             Row(
                 modifier = Modifier
-                    .height(FPS_PILL_HEIGHT_DP.dp)
-                    .widthIn(min = 48.dp)
+                    .defaultMinSize(minWidth = 48.dp, minHeight = FPS_PILL_HEIGHT_DP.dp)
                     .alpha(idleAlpha)
                     .clip(fpsShape)
                     .background(MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.92f))
@@ -323,7 +324,7 @@ private fun PillTab(
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.55f),
                         shape = fpsShape,
                     )
-                    .padding(horizontal = 9.dp),
+                    .padding(horizontal = 9.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center,
             ) {

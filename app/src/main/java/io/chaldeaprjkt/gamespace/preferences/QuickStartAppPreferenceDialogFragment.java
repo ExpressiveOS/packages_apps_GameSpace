@@ -18,9 +18,13 @@ package io.chaldeaprjkt.gamespace.preferences;
 
 import android.content.Context;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 
 import androidx.annotation.NonNull;
 import androidx.appcompat.app.AlertDialog;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.preference.PreferenceDialogFragmentCompat;
 
 import java.util.HashSet;
@@ -36,7 +40,10 @@ public class QuickStartAppPreferenceDialogFragment extends PreferenceDialogFragm
     }
 
     private final Set<String> selectedPackages = new HashSet<>();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private QuickStartAppListener listener;
+    private boolean waitingForLoad = false;
+    private Runnable onAppsLoadedListener;
 
     public void setListener(QuickStartAppListener listener) {
         this.listener = listener;
@@ -83,9 +90,11 @@ public class QuickStartAppPreferenceDialogFragment extends PreferenceDialogFragm
                 .setNegativeButton(android.R.string.cancel, null);
 
         if (!preference.isAppsLoaded() && appNames.length == 0) {
+            waitingForLoad = true;
             builder.setMessage(R.string.quick_start_apps_loading);
             return;
         }
+        waitingForLoad = false;
 
         final boolean[] checkedItems = new boolean[appNames.length];
         for (int i = 0; i < appPackageNames.length; i++) {
@@ -104,7 +113,75 @@ public class QuickStartAppPreferenceDialogFragment extends PreferenceDialogFragm
     }
 
     @Override
-    public void onDialogClosed(boolean positiveResult) {}
+    public void onStart() {
+        super.onStart();
+        if (waitingForLoad) {
+            final QuickStartAppPreference preference = (QuickStartAppPreference) getPreference();
+            if (preference != null) {
+                unregisterLoadListener();
+                onAppsLoadedListener = () -> mainHandler.post(this::refreshDialogAfterLoad);
+                preference.addOnLoadedListener(onAppsLoadedListener);
+            }
+        }
+    }
+
+    @Override
+    public void onStop() {
+        unregisterLoadListener();
+        mainHandler.removeCallbacksAndMessages(null);
+        super.onStop();
+    }
+
+    @Override
+    public void onDialogClosed(boolean positiveResult) {
+        unregisterLoadListener();
+        mainHandler.removeCallbacksAndMessages(null);
+    }
+
+    private void unregisterLoadListener() {
+        if (onAppsLoadedListener != null) {
+            final QuickStartAppPreference preference = (QuickStartAppPreference) getPreference();
+            if (preference != null) {
+                preference.removeOnLoadedListener(onAppsLoadedListener);
+            }
+            onAppsLoadedListener = null;
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private void refreshDialogAfterLoad() {
+        unregisterLoadListener();
+        if (!waitingForLoad || !isAdded() || isStateSaved()) {
+            return;
+        }
+        waitingForLoad = false;
+        final Bundle args = getArguments();
+        final String key = args != null ? args.getString(ARG_KEY) : null;
+        if (key == null) {
+            return;
+        }
+        final FragmentManager fm = getParentFragmentManager();
+        if (fm.isDestroyed() || fm.isStateSaved()) {
+            return;
+        }
+        final String tag = getTag() != null ? getTag() : "QuickStartAppPreferenceDialogFragment";
+        @SuppressWarnings("deprecation")
+        final Fragment target = getTargetFragment();
+        @SuppressWarnings("deprecation")
+        final int targetRequestCode = getTargetRequestCode();
+        final QuickStartAppListener savedListener = listener;
+
+        dismissAllowingStateLoss();
+
+        final QuickStartAppPreferenceDialogFragment replacement = newInstance(key);
+        replacement.setListener(savedListener);
+        if (target != null) {
+            @SuppressWarnings("deprecation")
+            final Fragment targetRef = target;
+            replacement.setTargetFragment(targetRef, targetRequestCode);
+        }
+        replacement.show(fm, tag);
+    }
 
     private void saveSelectedApps() {
         final String[] selectedArray = selectedPackages.toArray(new String[0]);

@@ -58,6 +58,14 @@ android_app {
         "androidx.room_room-compiler-plugin",
     ],
 
+    optimize: {
+        enabled: true,
+        optimize: true,
+        shrink: false,
+        obfuscate: false,
+        shrink_resources: false,
+    },
+
     required: [
         "privapp_whitelist_io.chaldeaprjkt.gamespace.xml"
     ],

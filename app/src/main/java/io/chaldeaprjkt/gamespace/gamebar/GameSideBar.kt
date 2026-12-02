@@ -19,7 +19,6 @@
 
 package io.chaldeaprjkt.gamespace.gamebar
 
-import android.app.ActivityTaskManager
 import android.content.Context
 import android.content.res.Configuration
 import android.graphics.PixelFormat
@@ -30,6 +29,7 @@ import android.os.Process
 import android.os.SystemClock
 import android.os.UserHandle
 import android.provider.Settings
+import android.util.Log
 import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
@@ -85,8 +85,7 @@ import io.chaldeaprjkt.gamespace.gamebar.tiles.TileRepository
 import io.chaldeaprjkt.gamespace.utils.GameModeUtils
 import io.chaldeaprjkt.gamespace.utils.ScreenUtils
 import io.chaldeaprjkt.gamespace.utils.statusbarHeight
-import java.math.RoundingMode
-import java.text.DecimalFormat
+import kotlin.math.roundToInt
 
 class GameSidebar(
     private val context: Context,
@@ -112,6 +111,8 @@ class GameSidebar(
     private var shouldClose = false
     private var panelShowing = false
     private var fpsCallbackRegistered = false
+    private var gameBarAttached = false
+    private var activePackageName: String? = null
 
     private lateinit var gameBarView: ComposeView
     private var panelView: View? = null
@@ -142,14 +143,11 @@ class GameSidebar(
     private val cutoutLeftPxState = mutableIntStateOf(0)
     private val cutoutRightPxState = mutableIntStateOf(0)
     private val sessionStartElapsedMsState = mutableLongStateOf(SystemClock.elapsedRealtime())
-    private val taskManager by lazy { ActivityTaskManager.getService() }
 
     private val taskFpsCallback = object : TaskFpsCallback() {
         override fun onFpsReported(fps: Float) {
             if (::gameBarView.isInitialized && fps.isFinite() && fps >= 0f) {
-                val formatted = DecimalFormat("#").apply {
-                    roundingMode = RoundingMode.HALF_EVEN
-                }.format(fps)
+                val formatted = fps.roundToInt().toString()
                 handler.post { fpsTextState.value = formatted }
             }
         }
@@ -174,6 +172,9 @@ class GameSidebar(
         }
         tileRepository.onGestureLockChanged = { locked ->
             handler.post { setGestureLock(locked) }
+        }
+        tileRepository.onStayAwakeChanged = { enabled ->
+            handler.post { setStayAwake(enabled) }
         }
 
         gameBarView = ComposeView(context).apply {
@@ -252,9 +253,7 @@ class GameSidebar(
                 }
             }
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
-                v.setSystemGestureExclusionRects(
-                    listOf(Rect(0, 0, v.width, v.height))
-                )
+                updateGestureExclusionRects(v)
             }
         }
 
@@ -264,6 +263,8 @@ class GameSidebar(
 
     fun onGameStart(packageName: String) {
         shouldClose = false
+        activePackageName = packageName
+        fpsTextState.value = ""
         sessionStartElapsedMsState.longValue = SystemClock.elapsedRealtime()
         if (BuildFlags.MAPPER_ENABLED) {
             mapperController.onGameStart(packageName)
@@ -272,24 +273,37 @@ class GameSidebar(
         handler.post {
             if (!::gameBarView.isInitialized) return@post
             runCatching {
+                applyStayAwakeFlag(gameBarLayoutParam, settings.stayAwake)
                 dockGameBar()
                 wm.addView(gameBarView, gameBarLayoutParam)
+                gameBarAttached = true
                 gameBarView.visibility = View.INVISIBLE
                 gameBarView.alpha = 0f
                 handler.postDelayed(firstPaint, 500)
+            }.onFailure { e ->
+                gameBarAttached = false
+                Log.e(TAG, "Failed to add game bar view", e)
             }
         }
     }
 
     fun onGameLeave() {
+        activePackageName = null
+        fpsTextState.value = ""
         mapperController.onGameLeave()
         platform.removeListener(recordingListener)
         stopFpsTracking()
+        fpsInteractor.dispose()
         shouldClose = true
         setGestureLock(false)
+        applyStayAwakeFlag(gameBarLayoutParam, false)
+        applyStayAwakeFlag(panelLayoutParam, false)
         handler.removeCallbacksAndMessages(null)
         forceRemovePanel()
-        runCatching { wm.removeViewImmediate(gameBarView) }
+        gameBarAttached = false
+        if (::gameBarView.isInitialized) {
+            runCatching { wm.removeViewImmediate(gameBarView) }
+        }
     }
 
     fun setGestureLock(value: Boolean) {
@@ -326,7 +340,7 @@ class GameSidebar(
         isIdleState.value = false
 
         tileRepository.refreshPlatformStates()
-        fpsInteractor.start()
+        fpsInteractor.start(activePackageName)
         brightnessInteractor.start()
 
         // Apply Kawase cross-window blur behind the expanded dashboard ONLY while open,
@@ -338,21 +352,69 @@ class GameSidebar(
         } else {
             panelLayoutParam.flags and WindowManager.LayoutParams.FLAG_BLUR_BEHIND.inv()
         }
+        applyStayAwakeFlag(panelLayoutParam, settings.stayAwake)
 
         val pv = createPanelView()
         panelView = pv
 
+        boostPanelPriority()
         try {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
-            Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_SYSTEM)
-            Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_SYSTEM)
             wm.addView(pv, panelLayoutParam)
             pv.performHapticFeedback(HapticFeedbackConstants.GESTURE_END)
             gameBarView.visibility = View.GONE
-        } catch (_: Exception) {
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to add game panel view", e)
+            panelView = null
             brightnessInteractor.dispose()
             fpsInteractor.dispose()
+            restoreDefaultPriority()
             panelShowing = false
+        }
+    }
+
+    private fun boostPanelPriority() {
+        runCatching {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DISPLAY)
+            Process.setThreadGroupAndCpuset(Process.myTid(), Process.THREAD_GROUP_SYSTEM)
+            Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_SYSTEM)
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to apply panel priority/cgroup hint", e)
+        }
+    }
+
+    private fun restoreDefaultPriority() {
+        runCatching {
+            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
+            Process.setProcessGroup(Process.myPid(), Process.THREAD_GROUP_DEFAULT)
+        }.onFailure { e ->
+            Log.w(TAG, "Failed to restore default priority/cgroup", e)
+        }
+    }
+
+    private fun applyStayAwakeFlag(params: WindowManager.LayoutParams, enabled: Boolean) {
+        params.flags = if (enabled) {
+            params.flags or WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+        } else {
+            params.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON.inv()
+        }
+    }
+
+    private fun setStayAwake(enabled: Boolean) {
+        applyStayAwakeFlag(gameBarLayoutParam, enabled)
+        applyStayAwakeFlag(panelLayoutParam, enabled)
+        if (::gameBarView.isInitialized && gameBarAttached) {
+            runCatching { wm.updateViewLayout(gameBarView, gameBarLayoutParam) }
+        }
+        panelView?.let { pv ->
+            runCatching { wm.updateViewLayout(pv, panelLayoutParam) }
+        }
+    }
+
+    private fun updateGestureExclusionRects(v: View) {
+        if (!pillExpanded && v.width > 0 && v.height > 0) {
+            v.setSystemGestureExclusionRects(listOf(Rect(0, 0, v.width, v.height)))
+        } else {
+            v.setSystemGestureExclusionRects(emptyList())
         }
     }
 
@@ -371,9 +433,7 @@ class GameSidebar(
             runCatching { wm.removeViewImmediate(pv) }
             panelView = null
         }
-        runCatching {
-            Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
-        }
+        restoreDefaultPriority()
 
         if (!shouldClose) {
             gameBarView.visibility = View.VISIBLE
@@ -393,6 +453,7 @@ class GameSidebar(
             runCatching { wm.removeViewImmediate(pv) }
             panelView = null
         }
+        restoreDefaultPriority()
         if (::gameBarView.isInitialized) gameBarView.visibility = View.VISIBLE
     }
 
@@ -555,6 +616,9 @@ class GameSidebar(
             dockGameBar()
         }
         runCatching { wm.updateViewLayout(gameBarView, gameBarLayoutParam) }
+        if (::gameBarView.isInitialized) {
+            updateGestureExclusionRects(gameBarView)
+        }
     }
 
     private fun collapseVerticalPill() {
@@ -566,10 +630,12 @@ class GameSidebar(
     private fun updateFpsTracking() {
         if (showFpsState.value) {
             if (!fpsCallbackRegistered) {
-                taskManager?.focusedRootTaskInfo?.taskId?.let {
+                fpsInteractor.resolveTaskId(activePackageName)?.let { taskId ->
                     runCatching {
-                        wm.registerTaskFpsCallback(it, Runnable::run, taskFpsCallback)
+                        wm.registerTaskFpsCallback(taskId, Runnable::run, taskFpsCallback)
                         fpsCallbackRegistered = true
+                    }.onFailure { e ->
+                        Log.w(TAG, "Failed to register GameBar TaskFpsCallback for taskId=$taskId", e)
                     }
                 }
             }
@@ -672,7 +738,9 @@ class GameSidebar(
                     val appName = packageManager.getApplicationLabel(appInfo).toString()
                     val icon = packageManager.getApplicationIcon(appInfo)
                     appList.add(AppInfo(name = appName, icon = icon, packageName = pkg))
-                } catch (_: Exception) {}
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to resolve quick start app: $pkg", e)
+                }
             }
         }
         return appList
@@ -705,6 +773,7 @@ class GameSidebar(
     }
 
     companion object {
+        private const val TAG = "GameSidebar"
         private const val IDLE_TIMEOUT_MS = 3000L
         private const val PANEL_BLUR_BEHIND_RADIUS_PX = 28
     }

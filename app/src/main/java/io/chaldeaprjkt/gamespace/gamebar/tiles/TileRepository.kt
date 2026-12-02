@@ -19,12 +19,15 @@ package io.chaldeaprjkt.gamespace.gamebar.tiles
 import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.media.AudioManager
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.Process
 import android.os.SystemProperties
 import android.provider.Settings
+import android.util.Log
 import android.widget.Toast
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.MutableState
@@ -217,14 +220,22 @@ class TileRepository @Inject constructor(
     var onEnterMapperRequested: (() -> Unit)? = null
     var onFpsVisibilityChanged: ((Boolean) -> Unit)? = null
     var onGestureLockChanged: ((Boolean) -> Unit)? = null
+    var onStayAwakeChanged: ((Boolean) -> Unit)? = null
+    @Volatile
+    var activePackageName: String? = null
 
     private val platformListener = object : AxPlatformClient.Listener() {
         override fun onFeatureChanged(feature: String, active: Boolean) {
-            platformTiles.find { it.id == feature }?.activeState?.value = active
+            mainHandler.post {
+                platformTiles.find { it.id == feature }?.activeState?.value = active
+            }
         }
 
         override fun onStateChanged(key: String, state: Bundle) {
-            platformTiles.find { it.id == key }?.updateFromState(state)
+            val stateCopy = Bundle(state)
+            mainHandler.post {
+                platformTiles.find { it.id == key }?.updateFromState(stateCopy)
+            }
         }
     }
 
@@ -240,6 +251,9 @@ class TileRepository @Inject constructor(
     val isFpsGraphVisible: MutableState<Boolean> = mutableStateOf(appSettings.fpsGraphEnabled)
 
     fun init(platform: AxPlatformClient) {
+        if (::platform.isInitialized) {
+            this.platform.removeListener(platformListener)
+        }
         this.platform = platform
 
         defaultTiles = buildDefaultTiles()
@@ -280,6 +294,13 @@ class TileRepository @Inject constructor(
     }
 
     fun dispose() {
+        mainHandler.removeCallbacksAndMessages(null)
+        onDismissPanelRequested = null
+        onEnterMapperRequested = null
+        onFpsVisibilityChanged = null
+        onGestureLockChanged = null
+        onStayAwakeChanged = null
+        activePackageName = null
         if (::platform.isInitialized) {
             platform.removeListener(platformListener)
         }
@@ -309,15 +330,50 @@ class TileRepository @Inject constructor(
     }
 
     private fun clearBackgroundProcesses() {
-        val activityManager: ActivityManager = context.getSystemService(ActivityManager::class.java)
+        val activityManager = context.getSystemService(ActivityManager::class.java) ?: return
         val runningApps = activityManager.runningAppProcesses ?: return
-        var memoryBoosted = false
-        runningApps.forEach { processInfo ->
-            if (processInfo.importance > ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND) {
-                activityManager.killBackgroundProcesses(processInfo.processName)
-                memoryBoosted = true
+
+        val excludedPackages = buildSet {
+            add(context.packageName)
+            add("android")
+            add("com.android.systemui")
+            activePackageName?.let { add(it) }
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            val homePkg = runCatching {
+                context.packageManager.resolveActivity(
+                    homeIntent,
+                    PackageManager.ResolveInfoFlags.of(PackageManager.MATCH_DEFAULT_ONLY.toLong())
+                )?.activityInfo?.packageName
+            }.getOrNull()
+            if (!homePkg.isNullOrBlank()) {
+                add(homePkg)
             }
         }
+
+        val targetPackages = LinkedHashSet<String>()
+        for (processInfo in runningApps) {
+            if (processInfo.uid < Process.FIRST_APPLICATION_UID) continue
+            if (processInfo.importance < ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED) {
+                continue
+            }
+            val pkgs = processInfo.pkgList ?: continue
+            for (pkg in pkgs) {
+                if (!pkg.isNullOrBlank() && pkg !in excludedPackages) {
+                    targetPackages.add(pkg)
+                }
+            }
+        }
+
+        var memoryBoosted = false
+        for (pkg in targetPackages) {
+            runCatching {
+                activityManager.killBackgroundProcesses(pkg)
+                memoryBoosted = true
+            }.onFailure { e ->
+                Log.w(TAG, "Failed to kill cached package: $pkg", e)
+            }
+        }
+
         if (memoryBoosted) {
             Toast.makeText(
                 context,
@@ -437,6 +493,7 @@ class TileRepository @Inject constructor(
             setter = {
                 appSettings.stayAwake = it
                 systemSettings.stayAwake = it
+                onStayAwakeChanged?.invoke(it)
             }
         )
         stayAwakeTile = stayAwake
@@ -744,5 +801,9 @@ class TileRepository @Inject constructor(
                 )
             )
         }
+    }
+
+    companion object {
+        private const val TAG = "TileRepository"
     }
 }

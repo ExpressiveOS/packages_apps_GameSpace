@@ -53,7 +53,8 @@ class GameSession @Inject constructor(
             .apply()
 
     fun register(sessionName: String) {
-        if (state?.packageName != sessionName) unregister()
+        if (state?.packageName == sessionName) return
+        if (state != null) unregister()
 
         state = SessionState(
             packageName = sessionName,
@@ -77,9 +78,7 @@ class GameSession @Inject constructor(
         if (appSettings.ringerMode != 3) {
             audioManager.ringerModeInternal = appSettings.ringerMode
         }
-        if (appSettings.stayAwake) {
-            systemSettings.stayAwake = true
-        }
+        systemSettings.stayAwake = appSettings.stayAwake
         if (appSettings.noPulseBassHaptics) {
             systemSettings.pulseBassHaptics = 0
         }
@@ -105,10 +104,6 @@ class GameSession @Inject constructor(
         }
         systemSettings.stayAwake = false
         state = null
-    }
-
-    fun finalize() {
-        unregister()
     }
 
     companion object {

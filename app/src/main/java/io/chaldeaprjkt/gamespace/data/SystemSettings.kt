@@ -16,23 +16,16 @@
  */
 package io.chaldeaprjkt.gamespace.data
 
-import android.annotation.SuppressLint
 import android.content.Context
-import android.os.PowerManager
 import android.os.UserHandle
 import android.provider.Settings
-import io.chaldeaprjkt.gamespace.utils.GameModeUtils
 import javax.inject.Inject
 
 class SystemSettings @Inject constructor(
-    context: Context,
-    private val gameModeUtils: GameModeUtils
+    context: Context
 ) {
 
     private val resolver = context.contentResolver
-
-    private val wakelock = (context.getSystemService(Context.POWER_SERVICE) as PowerManager)
-            .newWakeLock(PowerManager.FULL_WAKE_LOCK, "GameSpace")
 
     var headsup
         get() = Settings.Global.getInt(
@@ -89,16 +82,8 @@ class SystemSettings @Inject constructor(
             )
         }
 
-    var stayAwake: Boolean
-        get() = wakelock.isHeld
-        @SuppressLint("WakelockTimeout")
-        set(enable) {
-            if (enable) {
-                if (!wakelock.isHeld) wakelock.acquire()
-            } else {
-                if (wakelock.isHeld) wakelock.release()
-            }
-        }
+    @Volatile
+    var stayAwake: Boolean = false
 
     var threeScreenshot
         get() = Settings.System.getIntForUser(
@@ -129,7 +114,6 @@ class SystemSettings @Inject constructor(
                     games.joinToString(";") { it.toString() },
                 UserHandle.USER_CURRENT
             )
-            gameModeUtils.setupBatteryMode(games.isNotEmpty())
         }
 
     var autoGameDetect

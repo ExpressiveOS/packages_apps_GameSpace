@@ -68,11 +68,10 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -110,6 +109,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.toMutableStateList
@@ -206,7 +206,10 @@ fun GamePanelCard(
     liveFpsText: String = "",
     onDismissPanel: () -> Unit = {},
 ) {
-    val panelWidth = 328.dp
+    val configuration = LocalConfiguration.current
+    val fontScale = configuration.fontScale
+    val availableWidth = (configuration.screenWidthDp - 32).dp.coerceAtLeast(240.dp)
+    val panelWidth = (if (fontScale >= 1.5f) 360.dp else 328.dp).coerceAtMost(availableWidth)
 
     val initialMode = remember {
         fromSystemGameMode(gameModeUtils.activeGame?.mode ?: GameManager.GAME_MODE_STANDARD)
@@ -333,9 +336,11 @@ fun PanelContent(
     modifier: Modifier = Modifier,
 ) {
     val reducedMotion = rememberExpressiveReducedMotion()
+    val fontScale = LocalConfiguration.current.fontScale
+    val columns = if (fontScale >= 1.5f) 3 else 4
     val tiles = tileRepository.tiles
-    val tilesPerPage = 8
-    val pages by remember {
+    val tilesPerPage = columns * 2
+    val pages by remember(tiles, tilesPerPage) {
         derivedStateOf { tiles.chunked(tilesPerPage) }
     }
     val pagerState = rememberPagerState { pages.size.coerceAtLeast(1) }
@@ -370,7 +375,7 @@ fun PanelContent(
                                 .heightIn(min = 164.dp),
                             verticalArrangement = Arrangement.spacedBy(10.dp, Alignment.Top),
                         ) {
-                            pageTiles.chunked(4).forEach { rowTiles ->
+                            pageTiles.chunked(columns).forEach { rowTiles ->
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -383,7 +388,7 @@ fun PanelContent(
                                             )
                                         }
                                     }
-                                    repeat(4 - rowTiles.size) {
+                                    repeat(columns - rowTiles.size) {
                                         Spacer(modifier = Modifier.weight(1f))
                                     }
                                 }
@@ -773,8 +778,10 @@ fun TileEditPanel(
     onClose: () -> Unit,
 ) {
     val haptics = rememberExpressiveHaptics()
+    val fontScale = LocalConfiguration.current.fontScale
+    val columns = if (fontScale >= 1.5f) 3 else 4
     val allTiles = remember { tileRepository.allAvailableTiles }
-    val dragDropState = remember { TileDragDropState(tileRepository.tiles, columns = 4) }
+    val dragDropState = remember(columns) { TileDragDropState(tileRepository.tiles, columns = columns) }
 
     val availableList = remember {
         val activeIds = tileRepository.tiles.map { it.id }.toSet()
@@ -811,8 +818,9 @@ fun TileEditPanel(
                     tileRepository.updateTileSelection(dragDropState.tileIds())
                     onClose()
                 },
+                modifier = Modifier.defaultMinSize(minWidth = 48.dp, minHeight = 48.dp),
                 selected = true,
-                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Rounded.Check,
@@ -888,20 +896,20 @@ fun TileEditPanel(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 val tiles = dragDropState.tiles
-                val rows = tiles.chunked(4)
+                val rows = tiles.chunked(columns)
                 rows.forEachIndexed { rowIndex, rowTiles ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         rowTiles.forEachIndexed { colIndex, tile ->
-                            val index = rowIndex * 4 + colIndex
+                            val index = rowIndex * columns + colIndex
                             val isBeingDragged = dragDropState.isMoving(tile.id)
 
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(80.dp)
+                                    .defaultMinSize(minHeight = 80.dp)
                                     .onGloballyPositioned { coords ->
                                         val posInRoot = coords.positionInRoot()
                                         val relativeOffset = posInRoot - activeGridOffset
@@ -919,7 +927,8 @@ fun TileEditPanel(
                                 if (isBeingDragged) {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxSize()
+                                            .fillMaxWidth()
+                                            .defaultMinSize(minHeight = 80.dp)
                                             .clip(RoundedCornerShape(16.dp))
                                             .background(
                                                 MaterialTheme.colorScheme.secondaryContainer.copy(
@@ -930,7 +939,7 @@ fun TileEditPanel(
                                 } else {
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxSize()
+                                            .fillMaxWidth()
                                             .dragAndDropTileSource(
                                                 tile,
                                                 dragDropState,
@@ -956,7 +965,7 @@ fun TileEditPanel(
                                 }
                             }
                         }
-                        repeat(4 - rowTiles.size) {
+                        repeat(columns - rowTiles.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -1001,7 +1010,7 @@ fun TileEditPanel(
                     },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                val rows = availableList.chunked(4)
+                val rows = availableList.chunked(columns)
                 rows.forEach { rowTiles ->
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -1013,7 +1022,7 @@ fun TileEditPanel(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(80.dp)
+                                    .defaultMinSize(minHeight = 80.dp)
                                     .graphicsLayer { alpha = if (isBeingDragged) 0.3f else 1f }
                                     .dragAndDropAvailableTileSource(tile, dragDropState),
                             ) {
@@ -1030,7 +1039,7 @@ fun TileEditPanel(
                                 )
                             }
                         }
-                        repeat(4 - rowTiles.size) {
+                        repeat(columns - rowTiles.size) {
                             Spacer(modifier = Modifier.weight(1f))
                         }
                     }
@@ -1061,12 +1070,14 @@ fun EditorGameTile(
     isAdded: Boolean,
     onAction: () -> Unit,
 ) {
+    val largeFont = LocalConfiguration.current.fontScale >= 1.5f
+
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Box(modifier = Modifier.size(48.dp), contentAlignment = Alignment.Center) {
+        Box(modifier = Modifier.size(56.dp), contentAlignment = Alignment.Center) {
             ExpressiveMorphContainer(
                 active = isAdded,
                 inactivePreset = ExpressiveShapePreset.SQUIRCLE,
@@ -1083,7 +1094,7 @@ fun EditorGameTile(
                 },
                 hapticOnClick = false,
                 onClick = onAction,
-                modifier = Modifier.fillMaxSize(),
+                modifier = Modifier.size(48.dp),
             ) {
                 Icon(
                     painter = painterResource(icon),
@@ -1094,9 +1105,8 @@ fun EditorGameTile(
 
             Box(
                 modifier = Modifier
-                    .size(18.dp)
+                    .size(22.dp)
                     .align(Alignment.TopEnd)
-                    .offset(x = 2.dp, y = (-2).dp)
                     .clip(CircleShape)
                     .background(
                         if (isAdded) {
@@ -1104,8 +1114,7 @@ fun EditorGameTile(
                         } else {
                             MaterialTheme.colorScheme.primary
                         },
-                    )
-                    .clickable { onAction() },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -1116,7 +1125,7 @@ fun EditorGameTile(
                     } else {
                         MaterialTheme.colorScheme.onPrimary
                     },
-                    modifier = Modifier.size(12.dp),
+                    modifier = Modifier.size(14.dp),
                 )
             }
         }
@@ -1126,9 +1135,10 @@ fun EditorGameTile(
             color = MaterialTheme.colorScheme.onSurface,
             style = MaterialTheme.typography.labelSmall,
             modifier = Modifier
-                .width(66.dp)
-                .basicMarquee(),
-            maxLines = 1,
+                .fillMaxWidth()
+                .then(if (largeFont) Modifier else Modifier.basicMarquee()),
+            maxLines = if (largeFont) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
         )
     }
@@ -1184,6 +1194,7 @@ fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
     val iconRes by tile.observeIcon()
     val labelText by tile.observeLabel()
     val haptics = rememberExpressiveHaptics()
+    val largeFont = LocalConfiguration.current.fontScale >= 1.5f
 
     val bgColor = if (isEnabled) {
         MaterialTheme.colorScheme.primary
@@ -1199,7 +1210,7 @@ fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(5.dp),
-        modifier = modifier.height(78.dp),
+        modifier = modifier.defaultMinSize(minHeight = 78.dp),
     ) {
         ExpressiveMorphContainer(
             active = isEnabled,
@@ -1237,11 +1248,12 @@ fun TileButton(tile: TileAction, modifier: Modifier = Modifier) {
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },
-            maxLines = 1,
+            maxLines = if (largeFont) 2 else 1,
+            overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center,
             modifier = Modifier
-                .width(66.dp)
-                .basicMarquee(),
+                .fillMaxWidth()
+                .then(if (largeFont) Modifier else Modifier.basicMarquee()),
         )
     }
 }
@@ -1453,9 +1465,12 @@ fun FpsGraph(
         fpsHistory.map { fps -> (fps / clampedMaxFps).coerceIn(0f, 1f) }
     }
 
+    val fontScale = LocalConfiguration.current.fontScale
+    val minGraphHeight = (58f * fontScale.coerceIn(1f, 1.6f)).dp
+
     Box(
         modifier = modifier
-            .height(58.dp)
+            .defaultMinSize(minHeight = minGraphHeight)
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHighest.copy(alpha = 0.72f)),
@@ -1463,7 +1478,7 @@ fun FpsGraph(
         val graphColor = graphData.third
         Spacer(
             modifier = Modifier
-                .fillMaxSize()
+                .matchParentSize()
                 .drawWithCache {
                     if (normalizedPoints.size <= 1) {
                         onDrawBehind {}
@@ -1567,6 +1582,7 @@ fun GameModeSelector(
 ) {
     val modes = GameMode.values()
     val haptics = rememberExpressiveHaptics()
+    val largeFont = LocalConfiguration.current.fontScale >= 1.5f
 
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1609,28 +1625,53 @@ fun GameModeSelector(
                 },
                 modifier = Modifier
                     .weight(1f)
-                    .height(48.dp),
+                    .defaultMinSize(minHeight = 48.dp),
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                    modifier = Modifier.padding(horizontal = 6.dp),
-                ) {
-                    Icon(
-                        imageVector = mode.icon,
-                        contentDescription = stringResource(mode.displayNameRes),
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Text(
-                        text = stringResource(mode.shortLabelRes),
-                        style = if (isSelected) {
-                            MaterialTheme.typography.labelSmallEmphasized
-                        } else {
-                            MaterialTheme.typography.labelSmall
-                        },
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (largeFont) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 6.dp),
+                    ) {
+                        Icon(
+                            imageVector = mode.icon,
+                            contentDescription = stringResource(mode.displayNameRes),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(mode.shortLabelRes),
+                            style = if (isSelected) {
+                                MaterialTheme.typography.labelSmallEmphasized
+                            } else {
+                                MaterialTheme.typography.labelSmall
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                        )
+                    }
+                } else {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                    ) {
+                        Icon(
+                            imageVector = mode.icon,
+                            contentDescription = stringResource(mode.displayNameRes),
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Text(
+                            text = stringResource(mode.shortLabelRes),
+                            style = if (isSelected) {
+                                MaterialTheme.typography.labelSmallEmphasized
+                            } else {
+                                MaterialTheme.typography.labelSmall
+                            },
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }
@@ -1742,10 +1783,12 @@ data class SystemTelemetry(
 @Composable
 fun rememberSystemTelemetry(fallbackTempC: Float): SystemTelemetry {
     val context = LocalContext.current
+    val latestFallbackTempC by rememberUpdatedState(fallbackTempC)
     var telemetry by remember { mutableStateOf(SystemTelemetry(socOrSkinTempC = fallbackTempC)) }
 
-    LaunchedEffect(context, fallbackTempC) {
+    LaunchedEffect(context) {
         while (isActive) {
+            val fallback = latestFallbackTempC
             val sampled = withContext(Dispatchers.IO) {
                 val am = context.getSystemService(ActivityManager::class.java)
                 val memInfo = ActivityManager.MemoryInfo()
@@ -1758,7 +1801,7 @@ fun rememberSystemTelemetry(fallbackTempC: Float): SystemTelemetry {
                     0
                 }
 
-                val thermalTemp = readSocThermalCelsius() ?: fallbackTempC
+                val thermalTemp = readSocThermalCelsius() ?: fallback
                 SystemTelemetry(
                     ramUsedPercent = ramPct,
                     socOrSkinTempC = thermalTemp,
@@ -1795,19 +1838,19 @@ private fun readSocThermalCelsius(): Float? {
     }.getOrNull()
 }
 
-private val drawablePainterCache = LruCache<Int, Painter>(100)
+private val drawablePainterCache = LruCache<String, Painter>(100)
 
 @Composable
-fun rememberDrawablePainter(drawable: Drawable?): Painter {
-    return remember(drawable?.hashCode()) {
+fun rememberDrawablePainter(cacheKey: String, drawable: Drawable?): Painter {
+    val fallbackColor = MaterialTheme.colorScheme.surfaceContainerHighest
+    return remember(cacheKey, drawable == null, fallbackColor) {
         drawable?.let {
-            val key = it.hashCode()
-            drawablePainterCache.get(key) ?: run {
+            drawablePainterCache.get(cacheKey) ?: run {
                 val painter = it.toPainter()
-                drawablePainterCache.put(key, painter)
+                drawablePainterCache.put(cacheKey, painter)
                 painter
             }
-        } ?: ColorPainter(Color.Gray)
+        } ?: ColorPainter(fallbackColor)
     }
 }
 
@@ -1823,7 +1866,7 @@ fun QuickStartAppIcon(
 ) {
     val context = LocalContext.current
     val haptics = rememberExpressiveHaptics()
-    val painter = rememberDrawablePainter(appInfo.icon)
+    val painter = rememberDrawablePainter(appInfo.packageName, appInfo.icon)
 
     ExpressiveMorphContainer(
         active = false,
@@ -1899,9 +1942,11 @@ fun rememberBatteryInfo(): BatteryInfo {
             addAction(Intent.ACTION_BATTERY_OKAY)
         }
 
-        context.registerReceiver(receiver, intentFilter)
-
-        val batteryStatus: Intent? = context.registerReceiver(null, intentFilter)
+        val batteryStatus: Intent? = context.registerReceiver(
+            receiver,
+            intentFilter,
+            Context.RECEIVER_NOT_EXPORTED,
+        )
         batteryStatus?.let { intent ->
             val level = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
             val scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, -1)
@@ -1916,7 +1961,7 @@ fun rememberBatteryInfo(): BatteryInfo {
         }
 
         onDispose {
-            context.unregisterReceiver(receiver)
+            runCatching { context.unregisterReceiver(receiver) }
         }
     }
 

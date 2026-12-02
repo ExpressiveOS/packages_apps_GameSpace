@@ -26,6 +26,7 @@ import android.graphics.drawable.Drawable
 import android.os.UserHandle
 import android.provider.Settings
 import android.util.AttributeSet
+import android.util.Log
 import android.view.HapticFeedbackConstants
 import android.view.View
 import androidx.activity.result.ActivityResult
@@ -143,8 +144,8 @@ class AppListPreferences @JvmOverloads constructor(context: Context, attrs: Attr
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
         try {
             context.startActivity(intent)
-        } catch (_: Exception) {
-            // No-op
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to launch game: $packageName", e)
         }
     }
 
@@ -287,6 +288,7 @@ class AppListPreferences @JvmOverloads constructor(context: Context, attrs: Attr
     }
 
     companion object {
+        private const val TAG = "AppListPreferences"
         const val KEY_ADD_GAME = "add_game"
         const val EXTRA_APP = "selected_app"
         const val KEY_DENIED_LIST = "gamespace_denied_list"

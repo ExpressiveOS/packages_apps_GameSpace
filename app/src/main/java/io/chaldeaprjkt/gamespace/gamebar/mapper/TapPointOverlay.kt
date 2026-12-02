@@ -31,7 +31,9 @@ import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -53,6 +55,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -75,6 +78,7 @@ import com.android.axion.compose.expressive.rememberExpressiveReducedMotion
 import com.android.axion.compose.theme.EmphasizedTabularStyle
 import io.chaldeaprjkt.gamespace.R
 import kotlin.math.roundToInt
+import kotlinx.coroutines.flow.first
 
 @Composable
 fun TapPointOverlay(
@@ -88,25 +92,31 @@ fun TapPointOverlay(
 ) {
     val points = remember { mutableStateListOf<EditablePoint>() }
     var containerSize by remember { mutableStateOf(IntSize.Zero) }
+    var initialized by remember { mutableStateOf(false) }
     var nextId by remember { mutableIntStateOf((mappings.maxOfOrNull { it.id } ?: -1) + 1) }
     var selectedPointId by remember { mutableIntStateOf(-1) }
     val density = LocalDensity.current.density
     val reducedMotion = rememberExpressiveReducedMotion()
     val haptics = rememberExpressiveHaptics()
 
-    if (points.isEmpty() && mappings.isNotEmpty() && containerSize != IntSize.Zero) {
-        mappings.forEach { m ->
-            points.add(
-                EditablePoint(
-                    id = m.id,
-                    keyCode = m.keyCode,
-                    label = m.label,
-                    xPx = m.xPercent * containerSize.width,
-                    yPx = m.yPercent * containerSize.height,
+    LaunchedEffect(Unit) {
+        if (initialized) return@LaunchedEffect
+        val size = snapshotFlow { containerSize }.first { it.width > 0 && it.height > 0 }
+        if (!initialized) {
+            mappings.forEach { m ->
+                points.add(
+                    EditablePoint(
+                        id = m.id,
+                        keyCode = m.keyCode,
+                        label = m.label,
+                        xPx = m.xPercent * size.width,
+                        yPx = m.yPercent * size.height,
+                    )
                 )
-            )
+            }
+            nextId = (mappings.maxOfOrNull { it.id } ?: -1) + 1
+            initialized = true
         }
-        nextId = (mappings.maxOfOrNull { it.id } ?: -1) + 1
     }
 
     LaunchedEffect(keyCaptureEvent) {
@@ -245,7 +255,9 @@ fun TapPointOverlay(
         ExpressiveFloatingToolbar(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 28.dp),
+                .navigationBarsPadding()
+                .displayCutoutPadding()
+                .padding(bottom = 16.dp),
             frosted = true,
             shape = CircleShape,
             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),

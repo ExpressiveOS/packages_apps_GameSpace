@@ -25,11 +25,33 @@ import android.service.notification.StatusBarNotification
 
 class DanmakuServiceListener : NotificationListenerService() {
 
-    private val postedNotifications = mutableMapOf<String, Long>()
+    private val postedNotifications = object : LinkedHashMap<String, Long>(
+        NOTIFICATIONS_MAX_CACHED + 1,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Long>?): Boolean {
+            return size > NOTIFICATIONS_MAX_CACHED
+        }
+    }
 
-    private val appLabelsCache = mutableMapOf<String, String?>()
+    private val appLabelsCache = object : LinkedHashMap<String, String?>(
+        NOTIFICATIONS_MAX_CACHED + 1,
+        0.75f,
+        true
+    ) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String?>?): Boolean {
+            return size > NOTIFICATIONS_MAX_CACHED
+        }
+    }
 
     var danmakuServiceInterface: DanmakuServiceInterface? = null
+
+    override fun onListenerDisconnected() {
+        super.onListenerDisconnected()
+        postedNotifications.clear()
+        appLabelsCache.clear()
+    }
 
     override fun onListenerConnected() {
         super.onListenerConnected()

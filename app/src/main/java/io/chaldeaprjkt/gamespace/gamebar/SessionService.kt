@@ -108,14 +108,17 @@ class SessionService : Hilt_SessionService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_START) {
-            val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME)
-            if (packageName != null) {
-                startGameSession(packageName)
-            } else {
-                Log.e(TAG, "No package name provided, stopping")
-                stopSelf()
-            }
+        if (intent == null || intent.action != ACTION_START) {
+            Log.w(TAG, "Unexpected or null intent (${intent?.action}), stopping")
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        val packageName = intent.getStringExtra(EXTRA_PACKAGE_NAME)
+        if (!packageName.isNullOrBlank()) {
+            startGameSession(packageName)
+        } else {
+            Log.e(TAG, "No package name provided, stopping")
+            stopSelf()
         }
         return START_NOT_STICKY
     }
@@ -137,6 +140,7 @@ class SessionService : Hilt_SessionService() {
         
         Log.i(TAG, "Starting game session for $packageName")
         currentPackage = packageName
+        tileRepository.activePackageName = packageName
         
         session.unregister()
         session.register(packageName)
@@ -158,6 +162,7 @@ class SessionService : Hilt_SessionService() {
         callListener.destroy()
         restoreAutoDnd()
 
+        tileRepository.activePackageName = null
         currentPackage = null
     }
 

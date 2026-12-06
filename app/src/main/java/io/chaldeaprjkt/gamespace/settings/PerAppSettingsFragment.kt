@@ -22,7 +22,8 @@ import android.view.View
 import android.widget.ImageView
 import android.widget.TextView
 
-import androidx.appcompat.app.AlertDialog
+import androidx.recyclerview.widget.RecyclerView
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import androidx.fragment.app.activityViewModels
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -41,6 +42,15 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
 
     private val viewModel: PerAppSettingsViewModel by activityViewModels()
 
+    private val idleHideScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            when (newState) {
+                RecyclerView.SCROLL_STATE_DRAGGING -> recyclerView.isVerticalScrollBarEnabled = true
+                RecyclerView.SCROLL_STATE_IDLE -> recyclerView.isVerticalScrollBarEnabled = false
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         activity?.title = context?.getString(R.string.per_app_title)
@@ -52,6 +62,10 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        listView?.apply {
+            isVerticalScrollBarEnabled = false
+            addOnScrollListener(idleHideScrollListener)
+        }
 
         // Header (game icon + label)
         findPreference<LayoutPreference>(PREF_HEADERS)?.apply {
@@ -88,7 +102,7 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
             summary = context.getString(R.string.per_app_unregister, viewModel.gameLabel)
             setOnPreferenceClickListener {
                 val ctx = context ?: return@setOnPreferenceClickListener true
-                AlertDialog.Builder(ctx)
+                MaterialAlertDialogBuilder(ctx)
                     .setTitle(R.string.per_app_unregister_title)
                     .setMessage(ctx.getString(R.string.per_app_unregister_confirm, viewModel.gameLabel))
                     .setPositiveButton(R.string.per_app_unregister_action) { _, _ ->
@@ -106,6 +120,11 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
                 true
             }
         }
+    }
+
+    override fun onDestroyView() {
+        listView?.removeOnScrollListener(idleHideScrollListener)
+        super.onDestroyView()
     }
 
     override fun onPreferenceChange(preference: Preference, newValue: Any?): Boolean {

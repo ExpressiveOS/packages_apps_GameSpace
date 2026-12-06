@@ -10,13 +10,14 @@ import android.widget.ProgressBar
 import android.widget.TextView
 import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
+import com.android.settingslib.widget.GroupSectionDividerMixin
 import io.chaldeaprjkt.gamespace.R
 
 internal class AppSelectorStatusPreference(
     context: Context,
     private val loading: Boolean,
     private val message: CharSequence,
-) : Preference(context) {
+) : Preference(context), GroupSectionDividerMixin {
 
     init {
         layoutResource = R.layout.preference_app_selector_status

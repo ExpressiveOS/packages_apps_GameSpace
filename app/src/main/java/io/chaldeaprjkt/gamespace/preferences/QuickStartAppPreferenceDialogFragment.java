@@ -21,7 +21,10 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 
+import android.app.Dialog;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
@@ -63,6 +66,14 @@ public class QuickStartAppPreferenceDialogFragment extends PreferenceDialogFragm
         if (listener == null && getTargetFragment() instanceof QuickStartAppListener) {
             listener = (QuickStartAppListener) getTargetFragment();
         }
+    }
+
+    @NonNull
+    @Override
+    public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
+        final MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(requireContext());
+        onPrepareDialogBuilder(builder);
+        return builder.create();
     }
 
     @Override

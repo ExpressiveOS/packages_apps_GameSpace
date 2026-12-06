@@ -25,6 +25,7 @@ import android.view.View
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.preference.Preference
 import androidx.preference.PreferenceCategory
+import androidx.recyclerview.widget.RecyclerView
 
 import com.android.settingslib.widget.IllustrationPreference
 import com.android.settingslib.widget.SettingsBasePreferenceFragment
@@ -42,6 +43,15 @@ class SettingsFragment : Hilt_SettingsFragment(),
     QuickStartAppPreferenceDialogFragment.QuickStartAppListener {
 
     private var apps: AppListPreferences? = null
+
+    private val idleHideScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            when (newState) {
+                RecyclerView.SCROLL_STATE_DRAGGING -> recyclerView.isVerticalScrollBarEnabled = true
+                RecyclerView.SCROLL_STATE_IDLE -> recyclerView.isVerticalScrollBarEnabled = false
+            }
+        }
+    }
 
     private val selectorResult =
         registerForActivityResult(
@@ -89,6 +99,10 @@ class SettingsFragment : Hilt_SettingsFragment(),
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        listView?.apply {
+            isVerticalScrollBarEnabled = false
+            addOnScrollListener(idleHideScrollListener)
+        }
 
         findPreference<IllustrationPreference>("game_settings_illustration_video")
             ?.setOnBindListener { lottieView ->
@@ -113,6 +127,11 @@ class SettingsFragment : Hilt_SettingsFragment(),
                 true
             }
 
+    }
+
+    override fun onDestroyView() {
+        listView?.removeOnScrollListener(idleHideScrollListener)
+        super.onDestroyView()
     }
 
     override fun onResume() {

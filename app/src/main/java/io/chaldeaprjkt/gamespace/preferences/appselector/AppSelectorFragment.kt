@@ -32,6 +32,7 @@ import android.widget.ImageButton
 import android.widget.LinearLayout
 import androidx.lifecycle.lifecycleScope
 import androidx.preference.Preference
+import androidx.recyclerview.widget.RecyclerView
 import com.android.settingslib.widget.SettingsBasePreferenceFragment
 import dagger.hilt.android.AndroidEntryPoint
 import io.chaldeaprjkt.gamespace.R
@@ -51,6 +52,15 @@ class AppSelectorFragment : Hilt_AppSelectorFragment() {
     private var allApps: List<AppEntry> = emptyList()
     private var isLoading: Boolean = true
     private var searchQuery: String = ""
+
+    private val idleHideScrollListener = object : RecyclerView.OnScrollListener() {
+        override fun onScrollStateChanged(recyclerView: RecyclerView, newState: Int) {
+            when (newState) {
+                RecyclerView.SCROLL_STATE_DRAGGING -> recyclerView.isVerticalScrollBarEnabled = true
+                RecyclerView.SCROLL_STATE_IDLE -> recyclerView.isVerticalScrollBarEnabled = false
+            }
+        }
+    }
 
     override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
         preferenceScreen = preferenceManager.createPreferenceScreen(requireContext())
@@ -104,7 +114,16 @@ class AppSelectorFragment : Hilt_AppSelectorFragment() {
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
+        listView?.apply {
+            isVerticalScrollBarEnabled = false
+            addOnScrollListener(idleHideScrollListener)
+        }
         loadApps()
+    }
+
+    override fun onDestroyView() {
+        listView?.removeOnScrollListener(idleHideScrollListener)
+        super.onDestroyView()
     }
 
     private fun loadApps() {

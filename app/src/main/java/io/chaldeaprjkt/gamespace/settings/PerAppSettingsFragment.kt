@@ -23,7 +23,7 @@ import android.widget.ImageView
 import android.widget.TextView
 
 import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import androidx.appcompat.app.AlertDialog
 import androidx.fragment.app.activityViewModels
 import androidx.preference.ListPreference
 import androidx.preference.Preference
@@ -102,7 +102,7 @@ class PerAppSettingsFragment : Hilt_PerAppSettingsFragment(),
             summary = context.getString(R.string.per_app_unregister, viewModel.gameLabel)
             setOnPreferenceClickListener {
                 val ctx = context ?: return@setOnPreferenceClickListener true
-                MaterialAlertDialogBuilder(ctx)
+                AlertDialog.Builder(ctx)
                     .setTitle(R.string.per_app_unregister_title)
                     .setMessage(ctx.getString(R.string.per_app_unregister_confirm, viewModel.gameLabel))
                     .setPositiveButton(R.string.per_app_unregister_action) { _, _ ->
